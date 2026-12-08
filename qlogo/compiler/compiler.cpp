@@ -706,10 +706,8 @@ void Scaffold::finalizeColdPaths()
             if (!seen.insert(term).second)
                 continue;
 
-            if (auto *br = dyn_cast<BranchInst>(term))
+            if (auto *br = dyn_cast<CondBrInst>(term))
             {
-                if (!br->isConditional())
-                    continue;
                 const bool trueCold = cold.contains(br->getSuccessor(0));
                 const bool falseCold = cold.contains(br->getSuccessor(1));
                 if (trueCold == falseCold)
@@ -897,7 +895,7 @@ BasicBlock *Compiler::generateTOC(QList<BasicBlock *> blocks, Function *theFunct
     // goes CoroPrologue -> Toc -> body (or suspend).
     if (scaff_->coroPrologueBB_)
     {
-        llvm::BranchInst *prologueBr = llvm::cast<llvm::BranchInst>(scaff_->coroPrologueBB_->getTerminator());
+        llvm::UncondBrInst *prologueBr = llvm::cast<llvm::UncondBrInst>(scaff_->coroPrologueBB_->getTerminator());
         prologueBr->setSuccessor(0, tocBlock);
     }
     return tocBlock;
@@ -2010,8 +2008,9 @@ Value *Compiler::generateGetDatumIsa(Value *objAddr)
 {
     Q_ASSERT(objAddr->getType()->isPointerTy());
 
-    OperandBundleDef nonnull("nonnull", ArrayRef<Value *>{objAddr});
-    scaff_->builder_.CreateAssumption(ConstantInt::getTrue(*scaff_->theContext_), nonnull);
+    // LLVM 23: CreateAssumption no longer takes a Hint; pass the operand
+    // bundle directly (the condition becomes an i1 true placeholder).
+    scaff_->builder_.CreateAssumption(OperandBundleDef("nonnull", ArrayRef<Value *>{objAddr}));
 
     Value *isaAddr = scaff_->builder_.CreateStructGEP(scaff_->datumHeaderTy_, objAddr, 1, DBG_NAME("isaAddr"));
     LoadInst *load = scaff_->builder_.CreateAlignedLoad(TyInt32, isaAddr, Align(4), DBG_NAME("isaLoad"));
